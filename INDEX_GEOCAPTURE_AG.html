@@ -1,0 +1,729 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>GeoCapture Pro - Topografia em Campo</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <style>
+        :root {
+            --bg-body: #111827;
+            --bg-card: #1f2937;
+            --bg-input: #111827;
+            --border-color: #374151;
+            --text-main: #f9fafb;
+            --text-muted: #9ca3af;
+            
+            --primary: #2563eb;
+            --success: #16a34a;
+            --danger: #dc2626;
+            --warning: #f97316;
+        }
+
+        * {
+            margin: 0; padding: 0; box-sizing: border-box;
+            font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        body {
+            background-color: var(--bg-body); color: var(--text-main);
+            padding: 16px; padding-bottom: 60px; font-size: 14px;
+        }
+
+        .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+        .header h1 { font-size: 1.5rem; display: flex; align-items: center; gap: 10px; }
+        
+        .card { background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 12px; padding: 16px; margin-bottom: 24px; }
+        
+        label { display: block; font-weight: 600; margin-bottom: 6px; color: var(--text-main); font-size: 0.9rem; }
+        input[type="text"], input[type="number"], select {
+            width: 100%; background: var(--bg-input); border: 1px solid var(--border-color);
+            color: var(--text-main); padding: 12px; border-radius: 8px; margin-bottom: 12px; font-size: 0.95rem; outline: none;
+        }
+        input:focus, select:focus { border-color: var(--primary); }
+
+        .input-group { display: flex; gap: 8px; margin-bottom: 12px; }
+        .input-group input { margin-bottom: 0; }
+        .input-group button { width: auto; padding: 0 20px; white-space: nowrap; }
+
+        button {
+            width: 100%; padding: 14px; border-radius: 8px; border: none; font-weight: bold;
+            font-size: 1rem; cursor: pointer; display: flex; align-items: center; justify-content: center;
+            gap: 8px; transition: 0.2s; color: white;
+        }
+        button:active { transform: scale(0.98); }
+        button:disabled { opacity: 0.5; pointer-events: none; }
+        
+        .btn-primary { background: var(--primary); }
+        .btn-success { background: var(--success); }
+        .btn-danger { background: var(--danger); }
+        .btn-warning { background: var(--warning); }
+        .btn-outline { background: transparent; border: 1px solid var(--border-color); color: var(--text-main); }
+        .btn-outline-green { background: transparent; border: 1px solid var(--success); color: var(--success); }
+
+        .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+        .capture-layout { display: grid; grid-template-columns: 300px 1fr; gap: 20px; }
+        
+        /* ATUALIZAÇÃO 1: Evita que o elemento interno estique o grid horizontalmente */
+        .capture-layout > div { min-width: 0; }
+
+        @media (max-width: 900px) {
+            .capture-layout { grid-template-columns: 1fr; }
+        }
+
+        .checkbox-group { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+        .checkbox-group label { display: flex; align-items: center; gap: 6px; font-weight: normal; margin-bottom: 0; cursor: pointer; background: var(--bg-input); padding: 8px 12px; border-radius: 8px; border: 1px solid var(--border-color); }
+        .checkbox-group input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--primary); }
+
+        .action-buttons { display: flex; flex-direction: column; gap: 10px; margin-top: 16px; }
+        .bottom-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+
+        .camera-container {
+            position: relative; width: 100%; height: 450px; background: #000;
+            border-radius: 12px; overflow: hidden; margin-bottom: 16px;
+            display: flex; justify-content: center; align-items: center;
+        }
+        .camera-container video { width: 100%; height: 100%; object-fit: cover; z-index: 1; }
+        
+        /* Botão de captura integrado na câmera */
+        .camera-capture-btn {
+            position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%);
+            width: 70px; height: 70px; border-radius: 50%;
+            background: rgba(255, 255, 255, 0.3); border: 4px solid white;
+            cursor: pointer; z-index: 50; display: flex; align-items: center; justify-content: center;
+            transition: 0.2s; padding: 0;
+            touch-action: manipulation; /* Evita zoom no double tap no mobile */
+        }
+        .camera-capture-btn::after {
+            content: ''; width: 52px; height: 52px; background: white; border-radius: 50%; transition: 0.2s;
+        }
+        .camera-capture-btn:active::after { background: var(--danger); transform: scale(0.9); }
+
+        .last-capture-container {
+            margin-bottom: 16px; display: flex; justify-content: center;
+        }
+        .preview-box {
+            z-index: 40; width: 150px; background: rgba(0,0,0,0.7);
+            border: 2px solid var(--success); border-radius: 8px;
+            padding: 8px; display: none; flex-direction: column; align-items: center;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.5); margin: 0 auto;
+        }
+        .preview-box img { width: 100%; height: 100px; object-fit: cover; border-radius: 4px; margin-bottom: 8px; }
+        .preview-box span { color: white; font-size: 0.75rem; text-align: center; word-break: break-all; font-weight: bold; }
+
+        .standby-overlay {
+            position: absolute; top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(0,0,0,0.8); display: flex; flex-direction: column;
+            align-items: center; justify-content: center; color: white; cursor: pointer;
+            z-index: 100;
+        }
+        .standby-overlay.hidden { display: none !important; }
+        .standby-overlay i { font-size: 3rem; margin-bottom: 10px; color: var(--text-muted); }
+
+        .crosshair {
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            width: 60px; height: 60px; border: 2px solid rgba(255,255,255,0.7); border-radius: 50%; pointer-events: none; z-index: 5;
+        }
+        .crosshair::before, .crosshair::after { content: ''; position: absolute; background: rgba(255,255,255,0.7); }
+        .crosshair::before { top: 50%; left: -10px; right: -10px; height: 2px; transform: translateY(-50%); }
+        .crosshair::after { left: 50%; top: -10px; bottom: -10px; width: 2px; transform: translateX(-50%); }
+
+        /* ATUALIZAÇÃO 1: Adicionado max-width para não quebrar a tela e scrollbar customizado */
+        .gallery-grid { 
+            display: flex; gap: 10px; overflow-x: auto; padding-bottom: 8px; 
+            scroll-behavior: smooth; margin-top: 10px; max-width: 100%;
+        }
+        .gallery-grid::-webkit-scrollbar { height: 8px; }
+        .gallery-grid::-webkit-scrollbar-track { background: var(--bg-input); border-radius: 8px; }
+        .gallery-grid::-webkit-scrollbar-thumb { background: var(--border-color); border-radius: 8px; }
+        .gallery-grid::-webkit-scrollbar-thumb:hover { background: var(--text-muted); }
+
+        .thumb-card { min-width: 100px; background: var(--bg-input); border: 1px solid var(--border-color); border-radius: 8px; overflow: hidden; position: relative; flex-shrink: 0; }
+        .thumb-card img { width: 100%; height: 75px; object-fit: cover; display: block; }
+        .thumb-badge { position: absolute; top: 4px; left: 4px; background: var(--primary); font-size: 0.7rem; padding: 2px 6px; border-radius: 4px; box-shadow: 0 2px 4px rgba(0,0,0,0.5); font-weight: bold;}
+        .thumb-label { text-align: center; font-size: 0.75rem; padding: 6px 0; color: var(--text-muted); background: var(--bg-card); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 4px 6px;}
+
+        .info-box { background: var(--bg-input); border: 1px solid var(--border-color); border-radius: 8px; padding: 12px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center;}
+        .info-box h4 { margin-bottom: 0; font-size: 0.95rem; color: var(--success); }
+        .info-box span { font-weight: bold; font-size: 1.1rem; }
+
+        .footer-status { position: fixed; bottom: 0; left: 0; right: 0; background: #064e3b; border-top: 1px solid var(--success); padding: 12px 20px; display: flex; justify-content: space-between; font-size: 0.85rem; z-index: 200; }
+        .hidden { display: none !important; }
+        
+        #customElementType { margin-top: -4px; }
+    </style>
+</head>
+<body>
+
+    <div class="header">
+        <h1>📸 GeoCapture Pro</h1>
+    </div>
+
+    <div class="card" id="mainSection">
+        <div class="capture-layout">
+            <div>
+                <label>Nome do Projeto</label>
+                <input type="text" id="projectName" placeholder="Ex: Projeto_Loteamento_01" value="Projeto_01">
+
+                <label>Nome da Rua</label>
+                <div class="input-group">
+                    <input type="text" id="streetName" placeholder="Ex: Rua_A">
+                    <button class="btn-primary" id="btnNovaRua" title="Salvar rua e digitar nova">OK</button>
+                </div>
+
+                <div class="grid-2">
+                    <div>
+                        <label>Caixa / Ponto</label>
+                        <select id="elementType">
+                            <option value="PV">PV</option>
+                            <option value="CX_DRENAGEM">CX_DRENAGEM</option>
+                            <option value="CX_ESGOTO">CX_ESGOTO</option>
+                            <option value="OUTRO">Outro (Digitar)</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label>Numeração</label>
+                        <input type="number" id="startCount" value="1" min="1">
+                    </div>
+                </div>
+                <input type="text" id="customElementType" class="hidden" placeholder="Ex: CAIXA_AGUA">
+
+                <label>Vista da Foto</label>
+                <select id="fotoTipo">
+                    <option value="INTERNA">Interna</option>
+                    <option value="EXTERNA">Externa</option>
+                </select>
+
+                <label>Condições (Opcional)</label>
+                <div class="checkbox-group">
+                    <label><input type="checkbox" id="cond_obstruida" value="OBSTRUIDA"> 🚧 Obstruída</label>
+                    <label><input type="checkbox" id="cond_lacrada" value="LACRADA"> 🔒 Lacrada</label>
+                    <label><input type="checkbox" id="cond_afogada" value="AFOGADA"> 💧 Afogada</label>
+                </div>
+
+                <div class="info-box">
+                    <h4>Total de Fotos:</h4>
+                    <span id="statCount">0</span>
+                </div>
+
+                <div class="action-buttons">
+                    <button class="btn-warning" id="redoBtn">↺ REFAZER ÚLTIMA</button>
+                </div>
+
+                <div class="bottom-actions">
+                    <button class="btn-outline" id="btnStandbyMan">⏸ PAUSAR</button>
+                    <button class="btn-outline-green" id="finishBtn">✔️ FINALIZAR & ZIP</button>
+                </div>
+            </div>
+
+            <div>
+                <div class="camera-container">
+                    <div class="crosshair"></div>
+                    <video id="video" autoplay playsinline></video>
+                    
+                    <button class="camera-capture-btn" id="captureBtn"></button>
+                    
+                    <div id="standbyOverlay" class="standby-overlay hidden">
+                        <i style="font-style: normal;">📸</i>
+                        <h3>Câmera Desativada</h3>
+                        <span style="color: var(--text-muted); margin-top: 8px;">Toque para iniciar a câmera</span>
+                    </div>
+                </div>
+
+                <div class="last-capture-container gallery-section">
+                    <h4>Última Captura</h4>
+                    <div class="preview-box thumb-card" id="lastCapturePreview">
+                        <img id="previewImg" src="">
+                        <div class="thumb-label" id="previewName"></div>
+                    </div>
+                </div>
+
+                <div class="gallery-section">
+                    <h4>Galeria (Últimas 10 fotos)</h4>
+                    <div class="gallery-grid" id="galleryGrid"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="footer-status" id="footerBar">
+        <span style="color: #6ee7b7;"><span id="dbStatus">🟢 Salvo Localmente</span> <span id="footerTime"></span></span>
+        <span>Protegido contra fechamentos ✔️</span>
+    </div>
+
+<script>
+    // ==========================================
+    // SISTEMA DE FALLBACK (PLANO B PARA O DB)
+    // ==========================================
+    const DB_NAME = "GeoCaptureDB";
+    const STORE_NAME = "blobs_store";
+    let db = null;
+    let fallbackMemoryBlobs = [];
+    let isUsingDB = true;
+    let isProcessingCapture = false;
+
+    function initDB() {
+        return new Promise((resolve, reject) => {
+            if (!window.indexedDB) {
+                console.warn("IndexedDB não suportado. Usando fallback na RAM.");
+                reject("Navegador não suporta IndexedDB");
+                return;
+            }
+            let request = indexedDB.open(DB_NAME, 2);
+            request.onupgradeneeded = (e) => {
+                let tempDb = e.target.result;
+                if (!tempDb.objectStoreNames.contains(STORE_NAME)) {
+                    tempDb.createObjectStore(STORE_NAME, { keyPath: 'id' });
+                }
+            };
+            request.onsuccess = (e) => { db = e.target.result; resolve(); };
+            request.onerror = (e) => { console.error("Erro ao abrir IndexedDB:", e); reject(e); };
+        });
+    }
+
+    // ==========================================
+    // ESTADO E PERSISTÊNCIA
+    // ==========================================
+    let state = {
+        contadores: {},        
+        photosMetadata: [],    
+        globalPhotoIndex: 0,   
+        currentStreetId: null, 
+        streetBoxCounts: {},  
+        boxPhotoCounts: {},
+        formConfig: {} // ATUALIZAÇÃO 2: Salvar também os inputs
+    };
+
+    function salvarEstado() {
+        try {
+            // ATUALIZAÇÃO 2: Coleta os dados do formulário para salvar localmente
+            state.formConfig = {
+                projectName: document.getElementById('projectName').value,
+                streetName: document.getElementById('streetName').value,
+                elementType: document.getElementById('elementType').value,
+                startCount: document.getElementById('startCount').value,
+                customElementType: document.getElementById('customElementType').value,
+                fotoTipo: document.getElementById('fotoTipo').value
+            };
+            localStorage.setItem('geocapture_state_v4', JSON.stringify(state));
+            document.getElementById('footerTime').innerText = new Date().toLocaleTimeString();
+        } catch(e) {}
+    }
+
+    function carregarEstado() {
+        try {
+            let saved = localStorage.getItem('geocapture_state_v4');
+            if (saved) {
+                state = JSON.parse(saved);
+                
+                // ATUALIZAÇÃO 2: Restaurar campos de texto após recarregar a página
+                if (state.formConfig) {
+                    if (document.getElementById('projectName')) document.getElementById('projectName').value = state.formConfig.projectName || '';
+                    if (document.getElementById('streetName')) document.getElementById('streetName').value = state.formConfig.streetName || '';
+                    if (document.getElementById('elementType') && state.formConfig.elementType) {
+                        document.getElementById('elementType').value = state.formConfig.elementType;
+                        if (state.formConfig.elementType === 'OUTRO') {
+                            document.getElementById('customElementType').classList.remove('hidden');
+                        }
+                    }
+                    if (document.getElementById('startCount')) document.getElementById('startCount').value = state.formConfig.startCount || '1';
+                    if (document.getElementById('customElementType')) document.getElementById('customElementType').value = state.formConfig.customElementType || '';
+                    if (document.getElementById('fotoTipo') && state.formConfig.fotoTipo) {
+                        document.getElementById('fotoTipo').value = state.formConfig.fotoTipo;
+                    }
+                }
+
+                if(state.photosMetadata && state.photosMetadata.length > 0) {
+                    atualizarInterface();
+                    
+                    // ATUALIZAÇÃO 2: Restaura visualização da última foto
+                    let ultima = state.photosMetadata[state.photosMetadata.length - 1];
+                    let previewBox = document.getElementById('lastCapturePreview');
+                    previewBox.style.display = 'flex';
+                    document.getElementById('previewImg').src = ultima.thumbDataUrl;
+                    document.getElementById('previewName').innerText = ultima.fileName;
+                }
+            }
+        } catch(e) {}
+    }
+
+    // ==========================================
+    // HARDWARE: CÂMERA
+    // ==========================================
+    let localStream = null;
+    let standbyTimeout = null;
+
+    async function iniciarCamera() {
+        console.log("Iniciando câmera...");
+        try {
+            localStream = await navigator.mediaDevices.getUserMedia({ 
+                video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } } 
+            });
+        } catch(e) {
+            try {
+                localStream = await navigator.mediaDevices.getUserMedia({ video: true });
+            } catch(e2) {
+                console.error("Erro de câmera:", e2);
+                document.getElementById('standbyOverlay').classList.remove('hidden');
+                document.getElementById('standbyOverlay').innerHTML = "<h3>Erro de Câmera</h3><span>Permissão negada ou não encontrada.</span>";
+                return;
+            }
+        }
+        let videoEl = document.getElementById('video');
+        videoEl.srcObject = localStream;
+        document.getElementById('standbyOverlay').classList.add('hidden');
+        document.getElementById('captureBtn').disabled = false;
+        resetarStandbyTimer();
+    }
+
+    function pararCamera() {
+        if (localStream) {
+            localStream.getTracks().forEach(t => t.stop());
+            localStream = null;
+        }
+        document.getElementById('standbyOverlay').classList.remove('hidden');
+        document.getElementById('captureBtn').disabled = true;
+    }
+
+    function resetarStandbyTimer() {
+        clearTimeout(standbyTimeout);
+        if (localStream) {
+            standbyTimeout = setTimeout(pararCamera, 5 * 60 * 1000);
+        }
+    }
+
+    // ==========================================
+    // LÓGICA DE UI E CAPTURA
+    // ==========================================
+    function getDadosCaptura() {
+        let selectValue = document.getElementById('elementType').value;
+        let sigla = selectValue;
+        
+        if (selectValue === 'OUTRO') {
+            let customText = document.getElementById('customElementType').value.trim();
+            sigla = customText ? customText.toUpperCase().replace(/\s+/g, '_') : 'PONTO';
+        }
+
+        let numInput = document.getElementById('startCount');
+        let numero = parseInt(numInput.value) || 1;
+
+        let ruaInput = document.getElementById('streetName');
+        let rua = ruaInput.value.trim();
+        if(!rua) rua = 'Sem_Rua';
+        rua = rua.replace(/\s+/g, '_');
+
+        let viewType = document.getElementById('fotoTipo').value;
+
+        let condicoes = [];
+        document.querySelectorAll('.checkbox-group input:checked').forEach(cb => {
+            condicoes.push(cb.value);
+        });
+        let condSuffix = condicoes.length > 0 ? "_" + condicoes.join("_") : "";
+
+        return { sigla, numero, rua, viewType, condSuffix };
+    }
+
+    function atualizarInterface() {
+        document.getElementById('statCount').innerText = state.photosMetadata.length;
+        renderizarGaleria();
+    }
+
+    function renderizarGaleria() {
+        let grid = document.getElementById('galleryGrid');
+        grid.innerHTML = '';
+        
+        let photosToShow = state.photosMetadata.slice(-10);
+
+        photosToShow.forEach(meta => {
+            let card = document.createElement('div');
+            card.className = 'thumb-card';
+            card.innerHTML = `
+                <span class="thumb-badge">${meta.rua}</span>
+                <img src="${meta.thumbDataUrl}">
+                <div class="thumb-label">${meta.fileName}</div>
+            `;
+            grid.appendChild(card);
+        });
+        grid.scrollLeft = grid.scrollWidth;
+    }
+
+    async function tirarFoto(e) {
+        if (e) e.preventDefault();
+
+        if(isProcessingCapture) return;
+        
+        let video = document.getElementById('video');
+        if (!video.srcObject || video.videoWidth === 0) {
+            alert("Aguarde a câmera iniciar.");
+            return;
+        }
+
+        isProcessingCapture = true;
+
+        let btn = document.getElementById('captureBtn');
+        btn.style.borderColor = "var(--success)";
+        setTimeout(() => btn.style.borderColor = "white", 200);
+
+        try {
+            let canvasHigh = document.createElement('canvas');
+            let ctxHigh = canvasHigh.getContext('2d');
+            
+            let vWidth = video.videoWidth || 1280;
+            let vHeight = video.videoHeight || 720;
+            
+            // VERIFICAÇÃO INSERIDA AQUI PARA MANTER O FORMATO SEMPRE HORIZONTAL
+            if (vHeight > vWidth) {
+                // Se o celular estiver na vertical (altura maior que largura)
+                // Fazemos um crop central no formato 4:3 para forçar foto horizontal sem distorcer
+                canvasHigh.width = vWidth;
+                canvasHigh.height = Math.round(vWidth * 0.75);
+                let sy = (vHeight - canvasHigh.height) / 2;
+                ctxHigh.drawImage(video, 0, sy, vWidth, canvasHigh.height, 0, 0, canvasHigh.width, canvasHigh.height);
+            } else {
+                // Se já estiver na horizontal, desenha normalmente
+                canvasHigh.width = vWidth;
+                canvasHigh.height = vHeight;
+                ctxHigh.drawImage(video, 0, 0, canvasHigh.width, canvasHigh.height);
+            }
+            
+            let canvasThumb = document.createElement('canvas');
+            let ctxThumb = canvasThumb.getContext('2d');
+            let thumbWidth = 150;
+            let thumbHeight = (canvasHigh.height / canvasHigh.width) * thumbWidth;
+            canvasThumb.width = thumbWidth;
+            canvasThumb.height = thumbHeight;
+            ctxThumb.drawImage(canvasHigh, 0, 0, thumbWidth, thumbHeight); 
+            
+            let thumbDataUrl = canvasThumb.toDataURL('image/jpeg', 0.5); 
+            
+            let info = getDadosCaptura();
+            
+            state.globalPhotoIndex++;
+            let streetId = info.rua;
+            
+            if (state.currentStreetId !== streetId) {
+                state.currentStreetId = streetId;
+            }
+            if (!state.streetBoxCounts[streetId]) {
+                state.streetBoxCounts[streetId] = 0;
+            }
+
+            let boxId = `${info.sigla}_${info.numero}`;
+            let fullBoxId = `${streetId}_${boxId}`;
+
+            if (!state.boxPhotoCounts[fullBoxId]) {
+                state.boxPhotoCounts[fullBoxId] = 0;
+            }
+            state.boxPhotoCounts[fullBoxId]++;
+
+            let idUnico = Date.now() + Math.random(); 
+            let numStr = info.numero.toString().padStart(2, '0');
+            
+            let fileName = `${state.globalPhotoIndex}_${info.sigla}_${numStr}_${info.viewType}_${state.boxPhotoCounts[fullBoxId]}${info.condSuffix}.jpg`;
+
+            let previewBox = document.getElementById('lastCapturePreview');
+            previewBox.style.display = 'flex';
+            document.getElementById('previewImg').src = thumbDataUrl;
+            document.getElementById('previewName').innerText = fileName;
+
+            const blob = await new Promise((resolve, reject) => {
+                canvasHigh.toBlob((b) => {
+                    if (b) resolve(b);
+                    else reject(new Error("Falha ao criar blob da imagem"));
+                }, 'image/jpeg', 0.85);
+            });
+
+            if (isUsingDB && db) {
+                try {
+                    let tx = db.transaction(STORE_NAME, "readwrite");
+                    tx.objectStore(STORE_NAME).put({ id: idUnico, blob: blob, fileName: fileName, rua: info.rua });
+                } catch(dbErr) {
+                    console.warn("DB Falhou, enviando para RAM.", dbErr);
+                    fallbackMemoryBlobs.push({ id: idUnico, blob: blob, fileName: fileName, rua: info.rua });
+                }
+            } else {
+                fallbackMemoryBlobs.push({ id: idUnico, blob: blob, fileName: fileName, rua: info.rua });
+            }
+
+            state.photosMetadata.push({
+                id: idUnico, fileName: fileName, thumbDataUrl: thumbDataUrl, rua: info.rua,
+                sigla: info.sigla, numero: info.numero, 
+                bakGlobalIndex: state.globalPhotoIndex, 
+                bakFullBoxId: fullBoxId, 
+                bakBoxPhotoCount: state.boxPhotoCounts[fullBoxId]
+            });
+
+            document.querySelectorAll('.checkbox-group input').forEach(cb => cb.checked = false);
+
+            salvarEstado();
+            atualizarInterface();
+            resetarStandbyTimer();
+            
+        } catch (error) {
+            console.error(error);
+            alert("Erro ao capturar imagem. Tente novamente.\nDetalhes: " + error.message);
+        } finally {
+            isProcessingCapture = false;
+        }
+    }
+
+    async function refazerUltima() {
+        if (state.photosMetadata.length === 0) return;
+        
+        let ultima = state.photosMetadata.pop();
+        
+        if (isUsingDB && db) {
+            try {
+                let tx = db.transaction(STORE_NAME, "readwrite");
+                tx.objectStore(STORE_NAME).delete(ultima.id);
+            } catch(e) {}
+        } else {
+            fallbackMemoryBlobs = fallbackMemoryBlobs.filter(b => b.id !== ultima.id);
+        }
+        
+        state.globalPhotoIndex = ultima.bakGlobalIndex - 1;
+        
+        if (state.boxPhotoCounts[ultima.bakFullBoxId]) {
+            state.boxPhotoCounts[ultima.bakFullBoxId]--;
+            if (state.boxPhotoCounts[ultima.bakFullBoxId] === 0) {
+                delete state.boxPhotoCounts[ultima.bakFullBoxId];
+            }
+        }
+
+        let previewBox = document.getElementById('lastCapturePreview');
+        if (state.photosMetadata.length === 0) {
+            previewBox.style.display = 'none';
+        } else {
+            let penultima = state.photosMetadata[state.photosMetadata.length - 1];
+            document.getElementById('previewImg').src = penultima.thumbDataUrl;
+            document.getElementById('previewName').innerText = penultima.fileName;
+        }
+
+        salvarEstado();
+        atualizarInterface();
+    }
+
+    async function finalizarProjeto() {
+        if (state.photosMetadata.length === 0) { alert("Nenhuma foto tirada!"); return; }
+        
+        let projectNameInput = document.getElementById('projectName').value.trim();
+        let projectName = projectNameInput ? projectNameInput.replace(/\s+/g, '_') : 'Projeto_Topografia';
+
+        let btnFinalizar = document.getElementById('finishBtn');
+        btnFinalizar.innerText = "⏳ GERANDO ZIP...";
+        btnFinalizar.disabled = true;
+
+        let zipFile = new JSZip();
+        let rootFolder = zipFile.folder(projectName);
+        
+        let generateAndDownload = async (blobsArray) => {
+            blobsArray.forEach(item => {
+                let folderRua = rootFolder.folder(item.rua);
+                folderRua.file(item.fileName, item.blob);
+            });
+
+            const content = await zipFile.generateAsync({ type: "blob" });
+            let link = document.createElement('a');
+            link.href = URL.createObjectURL(content);
+            link.download = `${projectName}.zip`; 
+            link.click();
+            
+            if (isUsingDB && db) {
+                try {
+                    let tx = db.transaction(STORE_NAME, "readwrite");
+                    tx.objectStore(STORE_NAME).clear();
+                } catch(e) {}
+            }
+            fallbackMemoryBlobs = [];
+            localStorage.removeItem('geocapture_state_v4');
+            
+            state = {contadores: {}, photosMetadata: [], globalPhotoIndex: 0, currentStreetId: null, streetBoxCounts: {}, boxPhotoCounts: {}, formConfig: {}}; 
+            
+            atualizarInterface();
+            document.getElementById('lastCapturePreview').style.display = 'none';
+            btnFinalizar.innerText = "✔️ FINALIZAR & ZIP";
+            btnFinalizar.disabled = false;
+            
+            alert("✔️ Exportado com Sucesso! O sistema está pronto para o próximo projeto.");
+        };
+
+        if (isUsingDB && db) {
+            try {
+                let tx = db.transaction(STORE_NAME, "readonly");
+                let request = tx.objectStore(STORE_NAME).getAll();
+                request.onsuccess = () => generateAndDownload(request.result);
+                request.onerror = () => generateAndDownload(fallbackMemoryBlobs); 
+            } catch(e) {
+                generateAndDownload(fallbackMemoryBlobs);
+            }
+        } else {
+            generateAndDownload(fallbackMemoryBlobs);
+        }
+    }
+
+    // ==========================================
+    // INICIALIZAÇÃO
+    // ==========================================
+    window.onload = async () => {
+        try {
+            await initDB();
+        } catch (e) {
+            isUsingDB = false;
+            document.getElementById('dbStatus').innerText = "⚠️ Salvo na RAM (Não feche)";
+            document.getElementById('dbStatus').style.color = "var(--warning)";
+        }
+
+        carregarEstado();
+        iniciarCamera();
+
+        let btnCap = document.getElementById('captureBtn');
+        btnCap.addEventListener('pointerdown', tirarFoto);
+
+        document.getElementById('redoBtn').onclick = refazerUltima;
+        document.getElementById('finishBtn').onclick = finalizarProjeto;
+        
+        document.getElementById('btnNovaRua').onclick = () => {
+            let inputRua = document.getElementById('streetName');
+            let nomeAtual = inputRua.value.trim();
+            if(!nomeAtual) { alert("Digite o nome da rua."); return; }
+            
+            let btn = document.getElementById('btnNovaRua');
+            btn.innerText = "Salvo ✓";
+            btn.classList.replace('btn-primary', 'btn-success');
+            
+            setTimeout(() => {
+                inputRua.value = '';
+                inputRua.focus();
+                btn.innerText = "OK";
+                btn.classList.replace('btn-success', 'btn-primary');
+            }, 600);
+        };
+
+        let selectElemento = document.getElementById('elementType');
+        let inputCustomizado = document.getElementById('customElementType');
+        selectElemento.addEventListener('change', () => {
+            if (selectElemento.value === 'OUTRO') {
+                inputCustomizado.classList.remove('hidden');
+                inputCustomizado.focus();
+            } else {
+                inputCustomizado.classList.add('hidden');
+            }
+        });
+        
+        // ATUALIZAÇÃO 2: Gatilhos para salvar estado sempre que algum campo de texto mudar
+        document.querySelectorAll('input, select').forEach(el => {
+            el.addEventListener('change', salvarEstado);
+            if(el.type === 'text' || el.type === 'number') {
+                el.addEventListener('input', salvarEstado);
+            }
+        });
+
+        document.getElementById('standbyOverlay').onclick = iniciarCamera;
+        document.getElementById('btnStandbyMan').onclick = pararCamera;
+        document.body.addEventListener('click', resetarStandbyTimer);
+    };
+
+</script>
+</body>
+</html>
